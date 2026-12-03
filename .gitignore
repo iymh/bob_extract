@@ -1,0 +1,12 @@
+# Local installation, extraction, and tool downloads
+/app/
+/app.old/
+/out/
+/staging/
+/tools/
+
+# Installer downloads and local logs
+/*.exe
+/*.zip
+/*.log
+/*.log.*
