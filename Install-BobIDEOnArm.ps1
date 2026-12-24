@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  IBM Bob の x64 ユーザーインストーラを Windows on ARM 向けに展開・配置する。
+  IBM Bob の x64 インストーラ（User / System）を Windows on ARM 向けに展開・配置する。
 
 .DESCRIPTION
   公式インストーラは ArchitecturesAllowed で ARM64 を除外しているため実行できない。
@@ -8,7 +8,7 @@
   残るファイル名を本来の名前に直して、固定の配置先へ入れ替える（x64 エミュレーションで動作）。
 
   - インストーラは次の順に探し、ファイル名のバージョンが最も新しいものを使う:
-      スクリプトのフォルダ / デスクトップ / ダウンロード  （IBM-BobUserSetup-x64-*.exe）
+      スクリプトのフォルダ / デスクトップ / ダウンロード  （IBM-BobUserSetup-x64-*.exe / IBM-BobSetup-x64-*.exe）
   - 配置済みと同じバージョンなら何もしない（-Force で再展開）。
   - ユーザー設定・拡張機能は %APPDATA%\IBM Bob と %USERPROFILE%\.bobide にあり、
     配置先の入れ替えでは消えない。
@@ -61,12 +61,12 @@ if ($Installer) {
     $searchDirs = @($Root, [Environment]::GetFolderPath('Desktop'), (Join-Path $env:USERPROFILE 'Downloads')) |
         Where-Object { Test-Path -LiteralPath $_ } | Select-Object -Unique
     $info = $searchDirs |
-        ForEach-Object { Get-ChildItem -LiteralPath $_ -Filter 'IBM-BobUserSetup-x64-*.exe' -File } |
+        ForEach-Object { Get-ChildItem -LiteralPath $_ -Filter 'IBM-Bob*Setup-x64-*.exe' -File } |
         ForEach-Object { Get-InstallerInfo $_ } |
         Where-Object { $_ } |
         Sort-Object BobVer, BaseVer -Descending |
         Select-Object -First 1
-    if (-not $info) { throw "IBM-BobUserSetup-x64-*.exe が見つかりません（検索先: $($searchDirs -join ', ')）" }
+    if (-not $info) { throw "IBM-Bob(User)Setup-x64-*.exe が見つかりません（検索先: $($searchDirs -join ', ')）" }
 }
 Write-Log "インストーラ: $($info.File.FullName) (version $($info.Version))"
 
