@@ -2,16 +2,17 @@
 
 [English](README.md)
 
-> **このスクリプトは、IBM が Bob IDE の Windows ARM64 ネイティブ版を提供するまでの非公式な回避策です。**
+> **このスクリプトは、IBM が Bob IDE の Windows ARM64 ネイティブ版を提供するまでの非公式な回避策です。** IBM とは無関係のプロジェクトで、IBM の公式サポート対象外の使い方です。
 
-IBM Bob IDE の公式 Windows x64（ユーザー）インストーラを展開し、Windows 11 on Arm の x64 エミュレーションで起動します。
+IBM Bob IDE の公式 Windows x64 インストーラ（ユーザー版・システム版）を展開し、Windows 11 on Arm の x64 エミュレーションで起動します。
 
-作成日: 2026-11-16 / 確認環境: Windows 11 ARM64（Apple silicon Mac 上の VMware Fusion）, IBM Bob 1.126.0+bob2.3.0
+作成日: 2026-11-16 / 確認環境: Windows 11 ARM64（Apple silicon Mac 上の VMware Fusion）, IBM Bob 1.143.1+bob2.4.0（システム版）, 1.126.0+bob2.3.0（ユーザー版）
 
 ## インストールと更新
 
 1. https://bob.ibm.com/ja/download から **Windows x64（ユーザー）** のインストーラをダウンロードする
-   （`IBM-BobUserSetup-x64-<版>+bob<版>.exe`。デスクトップかダウンロードに置いたままでよい）
+   （`IBM-BobUserSetup-x64-<版>+bob<版>.exe`。デスクトップかダウンロードに置いたままでよい。
+   システム版の `IBM-BobSetup-x64-<版>+bob<版>.exe` も使える。ファイル名は変えない）
 2. このフォルダの **`Install-BobIDEOnArm.cmd` をダブルクリック**
 3. 終わると Bob が起動する。以後はデスクトップ／スタートメニューの「IBM Bob」から起動
 
@@ -28,14 +29,17 @@ IBM Bob IDE の公式 Windows x64（ユーザー）インストーラを展開�
 .\Install-BobIDEOnArm.ps1 -NoShortcut        # ショートカットを作らない
 ```
 
+`-InstallDir` のフォルダは丸ごと入れ替わる。指定できるのは、新規のフォルダ、空のフォルダ、配置済みの Bob のフォルダだけで、それ以外は何も変更せずに中止する。
+
 スクリプトがやっていること:
 
-1. スクリプトのフォルダ → デスクトップ → ダウンロードから `IBM-BobUserSetup-x64-*.exe` を探し、ファイル名の版が最新のものを選ぶ
+1. スクリプトのフォルダ → デスクトップ → ダウンロードから `IBM-BobUserSetup-x64-*.exe` / `IBM-BobSetup-x64-*.exe` を探し、ファイル名の版が最新のものを選ぶ
 2. `app\resources\app\product.json` の版と同じならスキップ
-3. `tools\innounp\innounp.exe` で `staging\<版>\` に展開（innounp が無ければ GitHub から自動取得）
-4. 展開結果に残る Inno Setup の定数名を本来のファイル名にリネーム（下表）
-5. 起動中の Bob があれば終了確認 → `app\` を入れ替え（失敗したら元に戻す）
-6. デスクトップ・スタートメニューにショートカット作成。ログは `update.log`
+3. インストーラに IBM の有効なデジタル署名があるか確認（無ければ中止）
+4. `tools\innounp\innounp.exe` で `staging\<版>\` に展開（innounp が無ければ固定した版を GitHub から取得し、SHA-256 を確認。別ドライブに配置するときは `<配置先>.staging\` に展開）
+5. 展開結果に残る Inno Setup の定数名を本来のファイル名にリネーム（下表）
+6. 起動中の Bob があれば終了確認 → `app\` を入れ替え（失敗したら元に戻す）
+7. デスクトップ・スタートメニューにショートカット作成。ログは `update.log`
 
 ## フォルダ構成
 
@@ -45,9 +49,8 @@ IBM Bob IDE の公式 Windows x64（ユーザー）インストーラを展開�
 | `Install-BobIDEOnArm.ps1` | 展開・配置スクリプト本体 |
 | `app\` | 配置済みの IBM Bob（`IBM Bob.exe`） |
 | `tools\innounp\` | Inno Setup 展開ツール innounp |
-| `staging\` | 展開作業用（成功すると中身は消える） |
+| `staging\` | 展開作業用（成功すると消える） |
 | `update.log` | スクリプトの実行ログ |
-| `out\`, `install.log`, `run.log*` | 初回に手作業で試したときの残骸。削除してよい |
 
 ユーザー設定・拡張機能は `%APPDATA%\IBM Bob` と `%USERPROFILE%\.bobide` にあり、`app\` を入れ替えても消えない。
 
@@ -89,11 +92,11 @@ IBM Bob IDE の公式 Windows x64（ユーザー）インストーラを展開�
 
 - exe 名は `Bob.exe` 等でも起動はするが、`bin\bobide.cmd` が `IBM Bob.exe` を前提にしているので正式名にする。
 - `{app}\tools\inno_updater.exe` は自動更新用で不要。
-- 管理者権限は不要（ユーザー向けインストーラなのでユーザーフォルダに置けば動く）。
+- 管理者権限は不要（どちらの版のインストーラでも、中身をユーザーフォルダに置けば動く）。
 
 ### 3. 起動
 
-`IBM Bob.exe` をダブルクリック。確認: `app\bin\bobide.cmd --version` → `1.126.0+bob2.3.0 / <commit> / x64`
+`IBM Bob.exe` をダブルクリック。確認: `app\bin\bobide.cmd --version` → `1.143.1+bob2.4.0 / <commit> / x64`
 
 ## ハマりどころ
 
