@@ -35,6 +35,10 @@ $Innounp   = Join-Path $ToolsDir 'innounp.exe'
 $Staging   = Join-Path $Root 'staging'
 $LogFile   = Join-Path $Root 'update.log'
 
+# innounp は版とハッシュを固定して取得する（更新するときは両方を書き換える）
+$InnounpUrl    = 'https://github.com/jrathlev/InnoUnpacker-Windows-GUI/releases/download/ui_2_2_14/innounp-2.zip'
+$InnounpSha256 = '078DDB005AA17E669F0B5545980BFF92200F7401418174172DCA0D75F9E5D8F0'
+
 function Write-Log([string]$msg) {
     $line = '{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $msg
     Write-Host $line
@@ -52,6 +56,33 @@ function Get-InstallerInfo([System.IO.FileInfo]$f) {
         }
     }
 }
+
+# 入れ替えで削除してよいフォルダか（存在しない / 空 / Bob の配置先）を確認する
+function Assert-Replaceable([string]$path) {
+    if (-not (Test-Path -LiteralPath $path)) { return }
+    if (Test-Path -LiteralPath $path -PathType Container) {
+        if (-not (Get-ChildItem -LiteralPath $path -Force | Select-Object -First 1)) { return }
+        $json = Join-Path $path 'resources\app\product.json'
+        if (Test-Path -LiteralPath $json) {
+            $name = $null
+            try { $name = (Get-Content -LiteralPath $json -Raw -Encoding UTF8 | ConvertFrom-Json).applicationName } catch { }
+            if ($name -eq 'bobide') { return }
+        }
+    }
+    throw "Bob の配置先ではない既存のファイルまたはフォルダのため、中止しました（変更していません）: $path"
+}
+
+# ---- 0. 配置先の確認 ----------------------------------------------------------
+$InstallDir = [System.IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallDir))
+$destRoot   = [System.IO.Path]::GetPathRoot($InstallDir)
+if ($InstallDir.TrimEnd('\') -eq $destRoot.TrimEnd('\')) { throw "ドライブ直下は配置先にできません: $InstallDir" }
+$InstallDir = $InstallDir.TrimEnd('\')
+$backup     = "$InstallDir.old"
+Assert-Replaceable $InstallDir
+Assert-Replaceable $backup
+
+# フォルダの移動はドライブをまたげないので、別ドライブなら配置先の隣で展開する
+if ($destRoot -ne [System.IO.Path]::GetPathRoot($Root)) { $Staging = "$InstallDir.staging" }
 
 # ---- 1. インストーラの決定 ----------------------------------------------------
 if ($Installer) {
@@ -82,21 +113,30 @@ if ((Test-Path -LiteralPath $installedProduct) -and -not $Force) {
     Write-Log "配置済み: $cur → 更新: $($info.Version)"
 }
 
-# ---- 3. innounp の用意（無ければ GitHub の最新リリースから取得） ---------------
+# インストーラが IBM の有効な署名付きかを確認する（名前だけ同じ偽物を展開・起動しないため）
+$sig    = Get-AuthenticodeSignature -LiteralPath $info.File.FullName
+$signer = if ($sig.SignerCertificate) { $sig.SignerCertificate.SubjectName.Format($true) -split '\r?\n' } else { @() }
+if ($sig.Status -ne 'Valid' -or $signer -notcontains 'O=International Business Machines Corporation') {
+    throw "IBM の有効なデジタル署名を確認できないため中止しました（署名の状態: $($sig.Status)）: $($info.File.FullName)"
+}
+
+# ---- 3. innounp の用意（無ければ GitHub から取得し、ハッシュを確認） -----------
 if (-not (Test-Path -LiteralPath $Innounp)) {
     Write-Log 'innounp が無いので取得します'
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    $rel   = Invoke-RestMethod 'https://api.github.com/repos/jrathlev/InnoUnpacker-Windows-GUI/releases/latest'
-    $asset = $rel.assets | Where-Object { $_.name -like 'innounp*.zip' } | Select-Object -First 1
-    if (-not $asset) { throw 'innounp の zip がリリースに見つかりません' }
     New-Item -ItemType Directory -Force $ToolsDir | Out-Null
-    $zip = Join-Path $ToolsDir $asset.name
-    Invoke-WebRequest $asset.browser_download_url -OutFile $zip
+    $zip = Join-Path $ToolsDir 'innounp-2.zip'
+    Invoke-WebRequest $InnounpUrl -OutFile $zip -UseBasicParsing
+    $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+    if ($hash -ne $InnounpSha256) {
+        Remove-Item -LiteralPath $zip -Force
+        throw "innounp の SHA-256 が一致しないため中止しました: $hash"
+    }
     Expand-Archive -LiteralPath $zip -DestinationPath $ToolsDir -Force
     $found = Get-ChildItem -LiteralPath $ToolsDir -Recurse -Filter 'innounp.exe' | Select-Object -First 1
     if (-not $found) { throw 'innounp.exe が zip 内に見つかりません' }
     if ($found.FullName -ne $Innounp) { Copy-Item -LiteralPath $found.FullName $Innounp }
-    Write-Log "innounp 取得: $($rel.tag_name)"
+    Write-Log "innounp 取得: $InnounpUrl"
 }
 
 # ---- 4. 展開 ------------------------------------------------------------------
@@ -134,7 +174,7 @@ foreach ($l in $leftover) { Write-Log "  警告: 未対応のプレースホル�
 if (-not (Test-Path -LiteralPath (Join-Path $appSrc $exeName))) { throw "本体 $exeName がありません" }
 
 # ---- 6. 起動中の Bob を確認して入れ替え ---------------------------------------
-$running = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($InstallDir, [StringComparison]::OrdinalIgnoreCase) }
+$running = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$InstallDir\",[StringComparison]::OrdinalIgnoreCase) }
 if ($running) {
     $ans = Read-Host "IBM Bob が起動中です（$($running.Count) プロセス）。終了して更新しますか？ [y/N]"
     if ($ans -notmatch '^[yY]') { Write-Log '中止しました（展開結果は staging に残しています）'; return }
@@ -142,7 +182,6 @@ if ($running) {
     Start-Sleep -Seconds 2
 }
 
-$backup = "$InstallDir.old"
 if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force }
 if (Test-Path -LiteralPath $InstallDir) { Rename-Item -LiteralPath $InstallDir -NewName (Split-Path $backup -Leaf) }
 try {
@@ -154,6 +193,7 @@ try {
 }
 if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force }
 Remove-Item -LiteralPath $work -Recurse -Force
+if (-not (Get-ChildItem -LiteralPath $Staging -Force | Select-Object -First 1)) { Remove-Item -LiteralPath $Staging -Force }
 Write-Log "配置完了: $InstallDir\$exeName"
 
 # ---- 7. ショートカット（デスクトップ・スタートメニュー） ----------------------
